@@ -136,7 +136,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 <div class="back" id="back"></div>
 
 <div class="sheet" id="sSet">
-  <div class="grab"></div><h2>Réglages</h2>
+  <div class="grab"></div><h2>Réglages <small style="font:500 12px ui-monospace,monospace;color:var(--dim)">v3</small></h2>
   <h3>Format</h3><div class="opts" data-g="aspect"></div>
   <h3>Cadre ajouté à chaque photo</h3><div class="opts" data-g="frame"></div>
   <h3>Tonalité</h3><div class="opts" data-g="tone"></div>
@@ -227,7 +227,7 @@ const byId=id=>all().find(p=>p.id===id)||BUILTIN[0];
 
 /* ---------- WebGL développement ---------- */
 const glc=document.createElement('canvas');
-const gl=glc.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});
+const gl=glc.getContext('webgl',{premultipliedAlpha:false,antialias:false,powerPreference:'high-performance'});
 const VS='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
 const H='precision highp float;varying vec2 v;';
 const FS_GRADE=H+`uniform sampler2D t;uniform float ev,temp,tint,con,sat,fade,sh,bw,wht;uniform vec3 lift,gam,gain,shc,hic,bwm;
@@ -266,12 +266,11 @@ function run(p,fb,w,h,texs,u){gl.useProgram(p);gl.bindFramebuffer(gl.FRAMEBUFFER
  for(const k in u){const l=gl.getUniformLocation(p,k);if(!l)continue;const x=u[k];if(typeof x==='number')gl.uniform1f(l,x);else if(x.length===2)gl.uniform2fv(l,x);else gl.uniform3fv(l,x)}
  gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
-function fitPx(w,h,max){const lim=Math.min(max,gl?gl.getParameter(gl.MAX_TEXTURE_SIZE):4096);let k=Math.min(1,Math.sqrt(MAXPX/(w*h)),lim/w,lim/h);return [Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))]}
+function fitPx(w,h,max){const lim=Math.min(max,gl?Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS)):4096);let k=Math.min(1,Math.sqrt(MAXPX/(w*h)),lim/w,lim/h);return [Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))]}
 function develop(src,P,opt={}){
  const tone=opt.tone||'normal',evAdd=(opt.ev||0)+(tone==='bright'?.6:tone==='dark'?-.5:0),shAdd=tone==='bright'?.4:0;
  let [w,h]=fitPx(src.width,src.height,opt.max||99999);
  if(w!==src.width||h!==src.height){const c=mk(w,h);c.getContext('2d').drawImage(src,0,0,w,h);src=c}
- glc.width=w;glc.height=h;
  const t0=mkTex(w,h,src),tA=mkTex(w,h),fA=mkFb(tA);
  run(PG.grade,fA,w,h,[['t',t0]],{ev:P.ev+evAdd,temp:P.temp,tint:P.tint,con:P.con,sat:P.sat,fade:P.fade,sh:Math.min(1,P.sh+shAdd),bw:P.bw,wht:P.wht??1,lift:P.lift,gam:P.gam,gain:P.gain,shc:P.shc,hic:P.hic,bwm:P.bwm});
  const sw=Math.max(8,Math.round(w/8)),sh=Math.max(8,Math.round(h/8));
@@ -279,10 +278,35 @@ function develop(src,P,opt={}){
  run(PG.mask,f1,sw,sh,[['t',tA]],{});
  [1,2.5].forEach(k=>{run(PG.blur,f2,sw,sh,[['t',t1]],{d:[k/sw,0]});run(PG.blur,f1,sw,sh,[['t',t2]],{d:[0,k/sh]})});
  const scale=Math.max(1,Math.sqrt(w*h)/1800);
- run(PG.fin,null,w,h,[['t',tA],['h',t1]],{res:[w,h],hal:P.hal,grain:P.grain*(opt.grainMul??1),gsize:P.gsize*scale,seed:Math.random()*500,vig:P.vig});
- const out=mk(w,h);out.getContext('2d').drawImage(glc,0,0);
- [t0,tA,t1,t2].forEach(t=>gl.deleteTexture(t));[fA,f1,f2].forEach(f=>gl.deleteFramebuffer(f));
- glc.width=1;glc.height=1;return out}
+ const tF=mkTex(w,h),fF=mkFb(tF);
+ run(PG.fin,fF,w,h,[['t',tA],['h',t1]],{res:[w,h],hal:P.hal,grain:P.grain*(opt.grainMul??1),gsize:P.gsize*scale,seed:Math.random()*500,vig:P.vig});
+ const px=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ const err=gl.getError();
+ [t0,tA,t1,t2,tF].forEach(t=>gl.deleteTexture(t));[fA,f1,f2,fF].forEach(f=>gl.deleteFramebuffer(f));
+ if(err||gl.isContextLost())throw new Error('gl '+err);
+ const out=mk(w,h),x=out.getContext('2d'),id=x.createImageData(w,h),row=w*4;
+ for(let y=0;y<h;y++)id.data.set(px.subarray((h-1-y)*row,(h-y)*row),y*row);
+ x.putImageData(id,0,0);return out}
+/* Secours sans WebGL (même développement, sans halation) */
+function developCPU(src,P,opt={}){
+ const tone=opt.tone||'normal',ev=P.ev+(opt.ev||0)+(tone==='bright'?.6:tone==='dark'?-.5:0),shm=Math.min(1,P.sh+(tone==='bright'?.4:0))*.6;
+ let w=src.width,h=src.height;const k=Math.min(1,Math.sqrt(12e6/(w*h)));w=Math.round(w*k);h=Math.round(h*k);
+ const out=mk(w,h),x=out.getContext('2d');x.drawImage(src,0,0,w,h);const id=x.getImageData(0,0,w,h),d=id.data;
+ const lin=new Float32Array(256);for(let i=0;i<256;i++)lin[i]=Math.pow(i/255,2.2);
+ const E=Math.pow(2,ev),wb=[E*(1+.12*P.temp),E*(1-.06*P.tint),E*(1-.12*P.temp)],K=2,den=1-Math.exp(-K);
+ const enc=new Float32Array(4097);for(let i=0;i<=4096;i++)enc[i]=Math.pow(i/4096*4,1/2.2);
+ const g=P.gam.map(v=>1/v),gr=P.grain*(opt.grainMul??1)*.22*.9,wh=P.wht??1,f16=P.fade*.16,f22=1-P.fade*.22;
+ let seed=(Math.random()*4294967296)>>>0;const c=[0,0,0];
+ for(let y=0,i=0;y<h;y++){const qy=y/h-.5;for(let xx=0;xx<w;xx++,i+=4){
+  for(let ch=0;ch<3;ch++){let v=lin[d[i+ch]]*wb[ch];if(v<0)v=0;v=v+((1-Math.exp(-K*v))/den-v)*shm;let e=enc[Math.min(4096,Math.round(v*1024))];if(e>1)e=1;
+   e=e+(e*e*(3-2*e)-e)*P.con;e=P.gain[ch]*(e+P.lift[ch]*(1-e));if(e<0)e=0;if(g[ch]!==1)e=Math.pow(e,g[ch]);c[ch]=e}
+  let l=.2126*c[0]+.7152*c[1]+.0722*c[2];
+  if(P.bw){const m=c[0]*P.bwm[0]+c[1]*P.bwm[1]+c[2]*P.bwm[2];c[0]=c[1]=c[2]=l=m}else{for(let ch=0;ch<3;ch++)c[ch]=l+(c[ch]-l)*P.sat}
+  const qx=xx/w-.5,r=(qx*qx+qy*qy)*2,vg=1-P.vig*r*r*1.1;
+  seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;const n=((seed>>>0)/4294967296-.5),lw=gr*(.35+2.6*l*(1-l))*n;
+  for(let ch=0;ch<3;ch++){let e=c[ch]+P.shc[ch]*(1-l)*(1-l)+P.hic[ch]*l*l;e=(f16+e*f22)*wh*vg+lw;d[i+ch]=e<0?0:e>1?255:e*255}}}
+ x.putImageData(id,0,0);return out}
+function meanLum(c){const t=mk(16,16),x=t.getContext('2d');x.drawImage(c,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let s=0;for(let i=0;i<d.length;i+=4)s+=d[i]+d[i+1]+d[i+2];return s/(256*3)}
 
 /* ---------- Cadres ---------- */
 const pad=n=>String(n).padStart(2,'0');
@@ -362,13 +386,17 @@ async function shoot(){
  process(crop(video,video.videoWidth,video.videoHeight,isFront()));
 }
 async function process(raw){
- if(!gl){toast('WebGL indisponible');return}
+ if(!gl)S.cpu=true;
  busy=true;$('#bShoot').classList.add('busy');
  await new Promise(r=>setTimeout(r,30));
  try{
+  if(meanLum(raw)<2){toast('Image caméra noire : passe en mode Appareil iOS (Réglages › Capture)');raw.width=0;return}
   lastRaw=small(raw,900);
-  const look=pickLook();
-  let out=develop(raw,look.p,{ev:S.ev,tone:S.tone,grainMul:S.double?.7:1});
+  const look=pickLook(),o={ev:S.ev,tone:S.tone,grainMul:S.double?.7:1};
+  let out=null;
+  if(!S.cpu){try{out=develop(raw,look.p,o);if(meanLum(out)<2&&meanLum(lastRaw)>8){out.width=0;out=null}}catch(e){console.error(e);out=null}
+   if(!out){S.cpu=true;save();toast('Mode compatibilité activé')}}
+  if(!out)out=developCPU(raw,look.p,o);
   raw.width=0;
   if(S.double){
    if(!first){first={c:out,name:look.name};const g=$('#ghost');g.src=out.toDataURL('image/jpeg',.6);g.style.display='block';hint('Vue 1/2 · cadre la seconde');return}
@@ -378,7 +406,7 @@ async function process(raw){
    look.dbl=n1;
   }
   const name=look.dbl&&look.dbl!==look.name?`${look.dbl} + ${look.name}`:look.name;delete look.dbl;
-  const blob=await toBlob(addFrame(out,S.frame,name));
+  const fr=addFrame(out,S.frame,name),blob=await toBlob(fr);fr.width=0;out.width=0;
   const rec={blob,name,date:Date.now()};rec.id=await dbAdd(rec);
   showRev(rec,true);refreshThumb();
  }catch(e){console.error(e);toast('Erreur de développement')}
@@ -432,7 +460,7 @@ function openEditor(id){
 function renderSliders(){$('#edSl').innerHTML=SLIDERS.map(([k,l,mn,mx,st])=>`<label class="sl"><span>${l}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${ED.p[k]}"><b>${(+ED.p[k]).toFixed(2)}</b></label>`).join('');$('#edBw').classList.toggle('on',!!ED.p.bw)}
 $('#edSl').oninput=e=>{const k=e.target.dataset.k;if(!k)return;ED.p[k]=+e.target.value;e.target.nextElementSibling.textContent=ED.p[k].toFixed(2);preview()};
 $('#edBw').onclick=()=>{ED.p.bw=ED.p.bw?0:1;$('#edBw').classList.toggle('on',!!ED.p.bw);preview()};
-function preview(){if(pvBusy){pvAgain=true;return}pvBusy=true;requestAnimationFrame(()=>{try{const c=develop(ED.src,ED.p,{tone:S.tone,ev:S.ev});$('#pv').src=c.toDataURL('image/jpeg',.85)}catch(e){console.error(e)}pvBusy=false;if(pvAgain){pvAgain=false;preview()}})}
+function preview(){if(pvBusy){pvAgain=true;return}pvBusy=true;requestAnimationFrame(()=>{try{let c;try{if(S.cpu)throw 0;c=develop(ED.src,ED.p,{tone:S.tone,ev:S.ev})}catch(e){c=developCPU(ED.src,ED.p,{tone:S.tone,ev:S.ev})}$('#pv').src=c.toDataURL('image/jpeg',.85)}catch(e){console.error(e)}pvBusy=false;if(pvAgain){pvAgain=false;preview()}})}
 const rnd=(a,b)=>a+Math.random()*(b-a);
 $('#edRnd').onclick=()=>{const p=ED.p;Object.assign(p,{ev:rnd(-.3,.4),temp:rnd(-.6,.7),tint:rnd(-.3,.3),con:rnd(-.2,.7),sat:rnd(.6,1.35),fade:Math.random()<.5?0:rnd(0,.5),sh:rnd(.2,.8),grain:rnd(.1,.8),gsize:rnd(1.2,3),hal:rnd(0,.8),vig:rnd(0,.5),bw:Math.random()<.15?1:0,
  shc:[0,0,0].map(()=>rnd(-.04,.04)),hic:[0,0,0].map(()=>rnd(-.04,.05)),gam:[0,0,0].map(()=>rnd(.96,1.04)),lift:[0,0,0],gain:[1,1,1]});renderSliders();preview()};
