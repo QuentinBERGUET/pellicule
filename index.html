@@ -136,7 +136,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 <div class="back" id="back"></div>
 
 <div class="sheet" id="sSet">
-  <div class="grab"></div><h2>Réglages <small style="font:500 12px ui-monospace,monospace;color:var(--dim)">v3</small></h2>
+  <div class="grab"></div><h2>Réglages <small style="font:500 12px ui-monospace,monospace;color:var(--dim)">v4</small></h2>
   <h3>Format</h3><div class="opts" data-g="aspect"></div>
   <h3>Cadre ajouté à chaque photo</h3><div class="opts" data-g="frame"></div>
   <h3>Tonalité</h3><div class="opts" data-g="tone"></div>
@@ -192,10 +192,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const MAXPX=16e6;
 
 /* ---------- Looks ---------- */
-const BASE={wht:1,ev:0,temp:0,tint:0,con:.2,sat:1,fade:0,sh:.5,grain:.35,gsize:1.6,hal:.25,vig:.2,bw:0,lift:[0,0,0],gam:[1,1,1],gain:[1,1,1],shc:[0,0,0],hic:[0,0,0],bwm:[.3,.59,.11]};
+const BASE={wht:1,th:.78,bloom:0,ev:0,temp:0,tint:0,con:.2,sat:1,fade:0,sh:.5,grain:.35,gsize:1.6,hal:.25,vig:.2,bw:0,lift:[0,0,0],gam:[1,1,1],gain:[1,1,1],shc:[0,0,0],hic:[0,0,0],bwm:[.3,.59,.11]};
 const L=(id,name,p)=>({id,name,p:{...BASE,...p}});
 const BUILTIN=[
- L('b0','Prologue 800D',{temp:.05,con:.12,sat:.95,fade:.33,wht:.93,sh:.75,shc:[.02,.006,-.02],hic:[-.02,.012,.01],grain:.5,gsize:1.2,hal:.45,vig:.15}),
+ L('b0','Prologue 800D',{ev:0,temp:.18,tint:0,con:.42,sat:1.15,fade:.16,wht:.94,sh:.7,shc:[.035,.008,-.03],hic:[-.045,.012,.035],grain:.75,gsize:1.8,hal:.85,th:.84,bloom:.25,vig:.22}),
  L('b1','Lumière',{temp:.35,con:.15,sat:.92,fade:.15,shc:[0,.01,.02],hic:[.03,.015,-.02],gam:[1.02,1,.97],grain:.3}),
  L('b2','Riviera',{temp:.2,con:.35,sat:1.25,gain:[1.02,1,.98],shc:[-.02,.01,.04],hic:[.03,.01,-.02],grain:.25,hal:.2}),
  L('b3','Fourvière',{temp:.6,tint:.1,con:.3,sat:1.1,hic:[.05,.02,-.04],fade:.05,hal:.35}),
@@ -211,7 +211,7 @@ const BUILTIN=[
  L('b13','Charbon',{bw:1,con:.8,ev:-.15,bwm:[.45,.45,.1],grain:.6,vig:.4,hal:0}),
  L('b14','Sépia',{bw:1,con:.25,fade:.15,shc:[.02,0,-.02],hic:[.06,.03,-.03],grain:.45,vig:.3,hal:.1})
 ];
-const SLIDERS=[['ev','Exposition',-1,1,.05],['temp','Chaleur',-1,1,.05],['tint','Teinte',-1,1,.05],['con','Contraste',-.5,1,.05],['sat','Saturation',0,1.6,.05],['fade','Délavé',0,1,.05],['sh','Douceur',0,1,.05],['grain','Grain',0,1,.05],['gsize','Taille du grain',1,4,.1],['hal','Halation',0,1,.05],['vig','Vignettage',0,1,.05]];
+const SLIDERS=[['ev','Exposition',-1,1,.05],['temp','Chaleur',-1,1,.05],['tint','Teinte',-1,1,.05],['con','Contraste',-.5,1,.05],['sat','Saturation',0,1.6,.05],['fade','Délavé',0,1,.05],['sh','Douceur',0,1,.05],['grain','Grain',0,1,.05],['gsize','Taille du grain',1,4,.1],['hal','Halation',0,1,.05],['bloom','Bloom',0,1,.05],['vig','Vignettage',0,1,.05]];
 
 const ASPECTS={'3:4':3/4,'2:3':2/3,'1:1':1,'9:16':9/16,'4:3':4/3,'3:2':3/2,'16:9':16/9,'XPan':65/24};
 const FRAMES={none:'Aucun',fin:'Blanc fin',polaroid:'Instantané',noir:'Noir',date:'Date orange'};
@@ -243,13 +243,13 @@ if(bw>.5){float m=dot(y,bwm);y=vec3(m);l=m;}else{y=mix(vec3(l),y,sat);}
 y+=shc*(1.-l)*(1.-l)+hic*l*l;
 y=(fade*.16+y*(1.-fade*.22))*wht;
 gl_FragColor=vec4(clamp(y,0.,1.),1.);}`;
-const FS_MASK=H+'uniform sampler2D t;void main(){vec3 c=texture2D(t,v).rgb;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(.78,1.,l),1.);}';
+const FS_MASK=H+'uniform sampler2D t;uniform float th;void main(){vec3 c=texture2D(t,v).rgb;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(th,1.,l),1.);}';
 const FS_BLUR=H+'uniform sampler2D t;uniform vec2 d;void main(){vec3 c=texture2D(t,v).rgb*.227027;c+=(texture2D(t,v+d).rgb+texture2D(t,v-d).rgb)*.1945946;c+=(texture2D(t,v+2.*d).rgb+texture2D(t,v-2.*d).rgb)*.1216216;c+=(texture2D(t,v+3.*d).rgb+texture2D(t,v-3.*d).rgb)*.054054;c+=(texture2D(t,v+4.*d).rgb+texture2D(t,v-4.*d).rgb)*.016216;gl_FragColor=vec4(c,1.);}';
-const FS_FINAL=H+`uniform sampler2D t,h;uniform vec2 res;uniform float hal,grain,gsize,seed,vig;
+const FS_FINAL=H+`uniform sampler2D t,h;uniform vec2 res;uniform float hal,grain,gsize,seed,vig,bloom;
 float hs(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y);}
 void main(){vec3 c=texture2D(t,v).rgb;vec3 hh=texture2D(h,v).rgb;
-float hl=dot(hh,vec3(.3333));vec3 hc=clamp(vec3(1.,.32,.12)*hl*hal*2.4,0.,1.);c=1.-(1.-c)*(1.-hc);
+c=1.-(1.-c)*(1.-clamp(hh*vec3(1.,.9,.8)*bloom*1.6,0.,1.));float hl=dot(hh,vec3(.3333));vec3 hc=clamp(vec3(1.,.32,.12)*hl*hal*2.4,0.,1.);c=1.-(1.-c)*(1.-hc);
 vec2 q=v-.5;float r=dot(q,q)*2.;c*=1.-vig*r*r*1.1;
 vec2 px=v*res/gsize+seed;float n=vn(px)-.5+(vn(px*2.13+17.)-.5)*.5;
 float l=dot(c,vec3(.299,.587,.114));c+=n*grain*.22*(.35+2.6*l*(1.-l));
@@ -275,11 +275,11 @@ function develop(src,P,opt={}){
  run(PG.grade,fA,w,h,[['t',t0]],{ev:P.ev+evAdd,temp:P.temp,tint:P.tint,con:P.con,sat:P.sat,fade:P.fade,sh:Math.min(1,P.sh+shAdd),bw:P.bw,wht:P.wht??1,lift:P.lift,gam:P.gam,gain:P.gain,shc:P.shc,hic:P.hic,bwm:P.bwm});
  const sw=Math.max(8,Math.round(w/8)),sh=Math.max(8,Math.round(h/8));
  const t1=mkTex(sw,sh),f1=mkFb(t1),t2=mkTex(sw,sh),f2=mkFb(t2);
- run(PG.mask,f1,sw,sh,[['t',tA]],{});
+ run(PG.mask,f1,sw,sh,[['t',tA]],{th:P.th??.78});
  [1,2.5].forEach(k=>{run(PG.blur,f2,sw,sh,[['t',t1]],{d:[k/sw,0]});run(PG.blur,f1,sw,sh,[['t',t2]],{d:[0,k/sh]})});
  const scale=Math.max(1,Math.sqrt(w*h)/1800);
  const tF=mkTex(w,h),fF=mkFb(tF);
- run(PG.fin,fF,w,h,[['t',tA],['h',t1]],{res:[w,h],hal:P.hal,grain:P.grain*(opt.grainMul??1),gsize:P.gsize*scale,seed:Math.random()*500,vig:P.vig});
+ run(PG.fin,fF,w,h,[['t',tA],['h',t1]],{res:[w,h],hal:P.hal,grain:P.grain*(opt.grainMul??1),gsize:P.gsize*scale,seed:Math.random()*500,vig:P.vig,bloom:P.bloom||0});
  const px=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
  const err=gl.getError();
  [t0,tA,t1,t2,tF].forEach(t=>gl.deleteTexture(t));[fA,f1,f2,fF].forEach(f=>gl.deleteFramebuffer(f));
